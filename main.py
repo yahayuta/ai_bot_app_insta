@@ -312,8 +312,8 @@ def stability_post_insta():
     print(f"Image uploaded to GCS: {image_url}")
 
     # Generate caption using vision model
-    print("Generating caption with Gemini...")
-    ai_response = gemini_chat_with_image(image_path, get_chat_with_image_template(my_prompt))
+    print("Generating caption...")
+    ai_response = generate_caption(image_path, image_url, my_prompt)
     print(f"Generated caption: {ai_response}")
 
     caption = f"{ai_response} #api #stabilityai #stablediffusion #texttoimage"
@@ -392,8 +392,8 @@ def openai_post_insta():
     print(f"Image uploaded to GCS: {image_url}")
 
     # Generate caption using vision model
-    print("Generating caption with Gemini...")
-    ai_response = gemini_chat_with_image(image_path, get_chat_with_image_template(my_prompt))
+    print("Generating caption...")
+    ai_response = generate_caption(image_path, image_url, my_prompt)
     print(f"Generated caption: {ai_response}")
 
     caption = f"{ai_response} #chatgpt #openai #api #gptimage2 #texttoimage"
@@ -466,8 +466,8 @@ def imagen_post_insta():
     print(f"Image uploaded to GCS: {image_url}")
 
     # Generate caption using vision model
-    print("Generating caption with Gemini...")
-    ai_response = gemini_chat_with_image(image_path, get_chat_with_image_template(my_prompt))
+    print("Generating caption...")
+    ai_response = generate_caption(image_path, image_url, my_prompt)
     print(f"Generated caption: {ai_response}")
 
     caption = f"{ai_response} #api #google #imagen #texttoimage"
@@ -656,11 +656,31 @@ def gemini_chat_with_image(image_path, prompt_text):
         ):
             response += chunk.text or ""
         print(f"Gemini response: {response}")
-        return response
 
     except Exception as e:
         print(f"Error during image + text Gemini request: {e}")
-        return f"Error: {e}"
+        raise
+    if not response.strip():
+        raise RuntimeError("Gemini returned an empty caption")
+    return response
+
+
+def generate_caption(image_path, image_url, my_prompt):
+    """
+    Generate an SNS caption for the image.
+
+    Tries Gemini first and falls back to OpenAI vision. If both fail, raises
+    instead of returning error text, so an error message is never posted as
+    an Instagram/Threads caption.
+    """
+    try:
+        return gemini_chat_with_image(image_path, get_chat_with_image_template(my_prompt))
+    except Exception as gemini_error:  # noqa: BLE001 - fall back to OpenAI
+        print(f"WARNING: Gemini caption failed, falling back to OpenAI vision: {gemini_error}")
+    caption = exec_openai_vision(image_url, my_prompt)
+    if not caption or not caption.strip():
+        raise RuntimeError("OpenAI vision returned an empty caption")
+    return caption
 
 def redact(params):
     """Copy of request params with the access token masked, for logging."""
