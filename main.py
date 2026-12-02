@@ -848,6 +848,20 @@ def exec_instagram_post(image_url, caption):
         print(f"Failed to publish photo for post: {response.text}")
         raise Exception(f"Failed to publish photo: {response.text}")
 
+    print('instagram feed post published successfully!')
+
+    # The feed post is already public. A story failure must not fail the job,
+    # or Cloud Scheduler would retry and publish the feed post twice.
+    try:
+        exec_instagram_story(image_url)
+    except Exception as e:  # noqa: BLE001 - log and continue
+        print(f"ERROR: Instagram story post failed (feed post is already published): {e}")
+
+
+def exec_instagram_story(image_url):
+    """
+    Post an image to Instagram as a story.
+    """
     # Upload the image to Facebook as story
     print("Uploading image for story...")
     url = f"https://graph.instagram.com/v22.0/{BUSINESS_ACCOUNT_ID}/media"
@@ -885,7 +899,7 @@ def exec_instagram_post(image_url, caption):
         print(f"Failed to publish photo for story: {response.text}")
         raise Exception(f"Failed to publish photo: {response.text}")
     
-    print('instagram Image uploaded and published successfully!')
+    print('instagram story published successfully!')
 
 def exec_threads_post(image_url, text = ''):
     """
