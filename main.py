@@ -1,7 +1,6 @@
 # --- Standard Library Imports ---
 import io
 import os  # For environment variables and file operations
-import random  # For random selection of topics, patterns, etc.
 import time  # For timestamping image files
 import base64  # For encoding images for API requests
 from io import BytesIO  # For in-memory image operations
@@ -24,6 +23,7 @@ from google import genai  # For Gemini API
 from google.genai import types  # type: ignore # For Gemini API types
 
 from security import require_job_token  # X-Job-Token check for every endpoint
+import prompts  # Original subjects, art styles, captions and hashtags
 
 # --- Flask App Initialization ---
 app = Flask(__name__)
@@ -53,209 +53,21 @@ prompt_performance = {
     'imagen': {'enhanced': 0, 'simple': 0}
 }
 
-# --- Content Categories ---
-# These lists are used to randomly select topics, places, and art styles for content generation.
-topic = [
-    "musician or group or band", "movie", "drama", "place", "politician",
-    "athlete", "comedian", "actor", "actress", "city", "book",
-    "historical figure", "animal", "food", "sport", "company", "brand",
-    "technology", "scientific discovery", "natural phenomenon",
-    "mythical creature", "video game character", "cartoon character",
-    "inventor", "religious figure", "festival or event", "fashion designer",
-    "Youtuber or influencer", "fictional character from novel", "myth or legend",
-    "philosopher", "scientist", "TV host", "journalist", "robot or AI",
-    "superhero", "villain", "podcast", "startup founder", "military leader"
-]
-
-place = [
-    "North America", "South America", "Asia", "Europe", "Africa", "Oceania",
-    "Middle East", "Antarctica", "Central America", "Caribbean", "Arctic Circle",
-    "Amazon Rainforest", "Himalayan region", "Balkan Peninsula",
-    "Scandinavia", "Southeast Asia"
-]
-
-pattern = [
-    "illustration", "stencil art", "crayon", "crayon art", "chalk", "chalk art",
-    "etching", "oil paintings", "ballpoint pen", "ballpoint pen art",
-    "colored pencil", "watercolor", "Chinese watercolor", "pastels", "woodcut",
-    "charcoal", "line drawing", "screen print", "photocollage",
-    "storybook illustration", "newspaper cartoon", "vintage illustration from 1960s",
-    "vintage illustration from 1980s", "anime style", "anime style, official art",
-    "manga style", "Studio Ghibli style", "kawaii", "pixel art",
-    "screenshot from SNES game", "vector illustration", "sticker art",
-    "3D illustration", "cute 3D illustration in the style of Pixar",
-    "Octane Render", "digital art", "2.5D", "isometric art", "ceramic art",
-    "geometric art", "surrealism", "Dadaism", "metaphysical painting", "orphism",
-    "cubism", "suprematism", "De Stijl", "futurism", "expressionism", "realism",
-    "impressionism", "Art Nouveau", "baroque painting", "rococo painting",
-    "mannerism painting", "bauhaus painting", "ancient Egyptian papyrus",
-    "ancient Roman mosaic", "ukiyo-e", "painted in the style of Vincent van Gogh",
-    "painted in the style of Alphonse Mucha", "painted in the style of Sophie Anderson",
-    "painting by Vincent van Gogh", "painting by Alphonse Mucha", "painting by Sophie Anderson",
-    "linocut", "airbrush art", "graffiti style", "pop art",
-    "collage with fabric textures", "low poly 3D art", "papercut art",
-    "gouache painting", "cyberpunk style digital art", "steampunk illustration",
-    "hyperrealistic digital painting", "AI-generated art", "mixed media",
-    "glitch art", "punk zine collage", "flat design", "grunge poster style",
-    "Y2K style graphics", "generative fractal art", "VR sculpture screenshot"
-]
-
-# Enhanced prompt components
-lighting_styles = [
-    "dramatic lighting", "soft lighting", "golden hour", "blue hour", "studio lighting",
-    "natural lighting", "backlit", "side lighting", "rim lighting", "low key lighting",
-    "high key lighting", "cinematic lighting", "volumetric lighting", "neon lighting",
-    "candlelight", "moonlight", "sunset lighting", "dawn lighting"
-]
-
-composition_styles = [
-    "close-up shot", "wide shot", "medium shot", "extreme close-up", "bird's eye view",
-    "worm's eye view", "dutch angle", "symmetrical composition", "rule of thirds",
-    "leading lines", "framed composition", "shallow depth of field", "deep focus",
-    "portrait orientation", "landscape orientation", "square format"
-]
-
-mood_atmospheres = [
-    "mysterious", "whimsical", "melancholic", "energetic", "peaceful", "dramatic",
-    "nostalgic", "futuristic", "vintage", "romantic", "adventurous", "contemplative",
-    "playful", "serious", "dreamy", "surreal", "elegant", "raw", "intimate"
-]
-
-quality_enhancers = [
-    "highly detailed", "8k resolution", "professional photography", "masterpiece",
-    "award winning", "trending on artstation", "unreal engine 5", "octane render",
-    "cinematic", "photorealistic", "hyperrealistic", "detailed textures"
-]
-
-negative_prompts = [
-    "blurry", "low quality", "pixelated", "watermark", "signature", "text",
-    "deformed", "bad anatomy", "disfigured", "poorly drawn face", "mutation",
-    "mutated", "extra limb", "ugly", "poorly drawn hands", "missing limb",
-    "floating limbs", "disconnected limbs", "malformed hands", "out of focus",
-    "long neck", "long body", "morbid", "mutilated", "out of frame",
-    "duplicate", "error", "out of frame", "extra fingers", "mutated hands and fingers",
-    "out of frame", "double", "two heads", "blurry", "out of focus", "glitch",
-    "deformed", "multiple", "bad", "missing", "extra", "fused", "too many",
-    "long", "hunchbacked", "mutation", "mutilated", "bad anatomy", "bad proportions",
-    "extra limbs", "cloned face", "disfigured", "gross proportions", "malformed limbs",
-    "missing arms", "missing legs", "extra arms", "extra legs", "fused fingers",
-    "too many fingers", "long neck", "cross-eyed", "mutated hands and fingers",
-    "out of frame", "duplicate", "morbid", "mutilated", "out of frame", "extra",
-    "bad anatomy", "gross proportions", "malformed limbs", "missing arms",
-    "missing legs", "extra arms", "extra legs", "mutated hands and fingers",
-    "out of frame", "duplicate", "morbid", "mutilated", "out of frame", "extra",
-    "bad anatomy", "gross proportions", "malformed limbs", "missing arms",
-    "missing legs", "extra arms", "extra legs", "mutated hands and fingers"
-]
-
-cartoons = [
-    "Naruto", "Dragon Ball Z", "One Piece", "Sailor Moon", "Pokémon", "Attack on Titan",
-    "My Hero Academia", "Death Note", "Fullmetal Alchemist", "Bleach",
-    "Neon Genesis Evangelion", "Cowboy Bebop", "Spirited Away",
-    "Demon Slayer: Kimetsu no Yaiba", "Tokyo Ghoul", "One Punch Man",
-    "Hunter x Hunter", "Fairy Tail", "JoJo's Bizarre Adventure", "Yu Yu Hakusho",
-    "Mob Psycho 100", "Akira", "Your Name", "Sword Art Online", "Naruto Shippuden",
-    "Death Parade", "Ghost in the Shell", "Ranma ½", "Black Clover", "Digimon",
-    "Initial D", "Gurren Lagann", "Inuyasha", "Cardcaptor Sakura", "Gintama",
-    "The Promised Neverland", "Parasyte -the maxim-", "Code Geass", "Trigun",
-    "Rurouni Kenshin", "Kill la Kill", "Wolf's Rain", "Fate/stay night", "Berserk",
-    "Tokyo Mew Mew", "Slam Dunk", "Detective Conan (Case Closed)", "Doraemon",
-    "Astro Boy", "Kimba the White Lion (Jungle Emperor)", "Speed Racer (Mach GoGoGo)",
-    "Heidi, Girl of the Alps", "Princess Knight (Ribon no Kishi)", "Sazae-san",
-    "Lupin III", "Cyborg 009", "Gatchaman (Science Ninja Team Gatchaman)",
-    "Dragon Ball", "Mazinger Z", "Candy Candy", "Getter Robo",
-    "Space Battleship Yamato (Star Blazers)", "Tiger Mask", "GeGeGe no Kitaro",
-    "Jungle Emperor Leo (Leo the Lion)", "Obake no Q-tarō", "Akage no Anne (Anne of Green Gables)",
-    "Princess Sarah (A Little Princess Sara)", "Galaxy Express 999",
-    "The Rose of Versailles (Versailles no Bara)", "Devilman", "Future Boy Conan",
-    "Tetsujin 28-go (Gigantor)", "Urusei Yatsura (Lum Invader)",
-    "The Adventures of Hutch the Honeybee", "Dokonjō Gaeru (The Gutsy Frog)",
-    "Captain Tsubasa", "Maison Ikkoku", "Nausicaä of the Valley of the Wind",
-    "Kinnikuman (Muscle Man)", "Science Ninja Team Gatchaman", "Lupin III: Part II",
-    "Ganbare!! Tabuchi-kun!!", "Sally the Witch (Mahōtsukai Sarī)", "Yatterman",
-    "Himitsu no Akko-chan (Secret Akko-chan)", "The Snow Queen",
-    "Panda! Go, Panda!", "Space Pirate Captain Harlock", "Dokaben",
-    "Tensai Bakabon", "Combattler V", "Casshan", "Cutie Honey",
-    "Magical Princess Minky Momo", "Gekisou! Rubenkaiser", "Hana no Ko Lunlun",
-    "Chainsaw Man", "Jujutsu Kaisen", "Blue Lock", "Oshi no Ko",
-    "Frieren: Beyond Journey's End", "Spy x Family", "The Dangers in My Heart",
-    "Dr. Stone", "Vinland Saga", "Summertime Rendering", "Horimiya",
-    "SK8 the Infinity", "Ranking of Kings", "To Your Eternity",
-    "Mushoku Tensei: Jobless Reincarnation", "Re:Zero − Starting Life in Another World",
-    "Erased (Boku dake ga Inai Machi)", "Kaguya-sama: Love is War",
-    "Made in Abyss", "86 (Eighty-Six)"
-]
-
-# --- Enhanced Prompt Generation Functions ---
+# --- Prompt building ---
+# Subjects, styles, captions and hashtags live in prompts.py. Everything drawn is
+# an original concept (no existing characters, real people or brands).
 
 def generate_enhanced_prompt(base_subject, art_style, prompt_type="stability"):
     """
-    Generate enhanced prompts with better structure and components.
-    
-    Args:
-        base_subject: The main subject (cartoon, topic, etc.)
-        art_style: The art style/pattern
-        prompt_type: "stability", "dalle", or "imagen"
-    
-    Returns:
-        tuple: (enhanced_prompt, negative_prompt)
-    """
-    # Core components
-    lighting = random.choice(lighting_styles)
-    composition = random.choice(composition_styles)
-    mood = random.choice(mood_atmospheres)
-    quality = random.choice(quality_enhancers)
-    
-    # Build the enhanced prompt based on type
-    if prompt_type == "stability":
-        # Stability AI works well with detailed, structured prompts
-        enhanced_prompt = f"{base_subject}, {art_style}, {lighting}, {composition}, {mood}, {quality}"
-    elif prompt_type == "dalle":
-        # OpenAI GPT Image prefers more natural language
-        enhanced_prompt = f"A {mood} {art_style} of {base_subject} with {lighting} and {composition}, {quality}"
-    elif prompt_type == "imagen":
-        # Imagen works well with clear, descriptive prompts
-        enhanced_prompt = f"{base_subject} in {art_style} style, featuring {lighting} and {composition}, {mood} atmosphere, {quality}"
-    else:
-        enhanced_prompt = f"{base_subject}, {art_style}"
-    
-    # Generate negative prompt
-    negative_prompt = ", ".join(random.sample(negative_prompts, min(10, len(negative_prompts))))
-    
-    return enhanced_prompt, negative_prompt
+    Build a prompt for the given provider. Kept for backward compatibility.
 
-def generate_contextual_prompt(topic, place, art_style):
+    prompt_type: "stability", "dalle"/"openai" or "imagen"/"gemini".
+    Returns (prompt, negative_prompt).
     """
-    Generate a contextual prompt based on topic and place.
-    """
-    context_templates = [
-        f"A {topic} from {place} in {art_style} style",
-        f"{art_style} representation of {topic} in {place}",
-        f"{topic} as depicted in {place} using {art_style}",
-        f"An artistic {art_style} interpretation of {topic} from {place}",
-        f"{place}'s {topic} portrayed in {art_style}"
-    ]
-    
-    return random.choice(context_templates)
-
-def generate_character_prompt(cartoon, art_style):
-    """
-    Generate character-focused prompts for anime/cartoon characters.
-    """
-    character_poses = [
-        "portrait", "full body shot", "action pose", "casual pose", "heroic pose",
-        "close-up", "medium shot", "wide shot", "dynamic pose", "relaxed pose"
-    ]
-    
-    character_expressions = [
-        "determined expression", "smiling", "serious", "confident", "mysterious",
-        "friendly", "focused", "energetic", "calm", "excited"
-    ]
-    
-    pose = random.choice(character_poses)
-    expression = random.choice(character_expressions)
-    
-    return f"{cartoon} character, {pose}, {expression}, {art_style} style"
+    provider = {"dalle": "openai", "imagen": "gemini"}.get(prompt_type, prompt_type)
+    if not ENABLE_ENHANCED_PROMPTS:
+        return f"{base_subject}, {art_style}. {prompts.ORIGINALITY_RULE}", ", ".join(prompts.NEGATIVE_TERMS)
+    return prompts.build_image_prompt(base_subject, art_style, provider)
 
 # --- Flask Endpoints ---
 
@@ -263,18 +75,18 @@ def generate_character_prompt(cartoon, art_style):
 @require_job_token
 def stability_post_insta():
     """
-    Generate an image using Stability AI based on a random cartoon and art pattern,
+    Generate an image using Stability AI based on an original subject and art style,
     upload it to Google Cloud Storage, generate a caption using Gemini vision model,
     and post to Instagram and Threads.
     """
     print("--- Starting Stability AI Post to Instagram ---")
-    # Pick a random cartoon and art pattern for the image generation
-    picked_cartoon = random.choice(cartoons)
-    picked_pattern = random.choice(pattern)
-    print(f"Picked cartoon: {picked_cartoon}, Picked pattern: {picked_pattern}")
+    # Pick an original subject and an art style for the image generation
+    picked_subject = prompts.pick_subject()
+    picked_style = prompts.pick_style()
+    print(f"Picked subject: {picked_subject}, Picked style: {picked_style}")
 
     # Generate enhanced prompt for Stability AI
-    my_prompt, negative_prompt = generate_enhanced_prompt(picked_cartoon, picked_pattern, "stability")
+    my_prompt, negative_prompt = generate_enhanced_prompt(picked_subject, picked_style, "stability")
     print(f"Enhanced prompt: {my_prompt}")
     print(f"Negative prompt: {negative_prompt}")
 
@@ -313,10 +125,10 @@ def stability_post_insta():
 
     # Generate caption using vision model
     print("Generating caption...")
-    ai_response = generate_caption(image_path, image_url, my_prompt)
+    ai_response = generate_caption(image_path, image_url, picked_subject)
     print(f"Generated caption: {ai_response}")
 
-    caption = f"{ai_response} #api #stabilityai #stablediffusion #texttoimage"
+    caption = prompts.build_caption(ai_response, picked_style, "stability")
 
     print("Posting to Instagram...")
     exec_instagram_post(image_url, caption)
@@ -333,31 +145,18 @@ def stability_post_insta():
 @require_job_token
 def openai_post_insta():
     """
-    Generate a topic and place, use OpenAI to create a short description,
-    generate an image with DALL-E, upload to Google Cloud Storage,
+    Use OpenAI to invent an original scene, generate an image with
+    GPT Image, upload to Google Cloud Storage,
     generate a caption with Gemini, and post to Instagram and Threads.
     """
     print("--- Starting OpenAI Post to Instagram ---")
-    # pick topic randomly
-    picked_topic = random.choice(topic)
-    picked_place = random.choice(place)
-    print(f"Picked topic: {picked_topic}, Picked place: {picked_place}")
+    # Ask the text model for one original scene (falls back to the local subject list)
+    picked_subject = invent_concept()
+    print(f"Picked subject: {picked_subject}")
 
-    # make openai parameter
-    input = []
-    text = f'pick one {picked_topic} in {picked_place} countries then talk about it very shortly'
-    new_message = {"role":"user", "content":text}
-    input.append(new_message)
-
-    # generate text by openai
-    print(f"Generating text with OpenAI: {input}")
-    result = openai.chat.completions.create(model=OPENAI_MODEL, messages=input)
-    ai_response = result.choices[0].message.content
-    print(f"Generated text: {ai_response}")
-    
     # Generate enhanced prompt for OpenAI GPT Image
-    picked_pattern = random.choice(pattern)
-    my_prompt, _ = generate_enhanced_prompt(ai_response, picked_pattern, "dalle")
+    picked_style = prompts.pick_style()
+    my_prompt, _ = generate_enhanced_prompt(picked_subject, picked_style, "openai")
     print(f"Enhanced OpenAI GPT Image prompt: {my_prompt}")
 
     # generate image by openai
@@ -380,10 +179,10 @@ def openai_post_insta():
 
     # Generate caption using vision model
     print("Generating caption...")
-    ai_response = generate_caption(image_path, image_url, my_prompt)
+    ai_response = generate_caption(image_path, image_url, picked_subject)
     print(f"Generated caption: {ai_response}")
 
-    caption = f"{ai_response} #chatgpt #openai #api #gptimage2 #texttoimage"
+    caption = prompts.build_caption(ai_response, picked_style, "openai")
     
     print("Posting to Instagram...")
     exec_instagram_post(image_url, caption)
@@ -396,6 +195,37 @@ def openai_post_insta():
     print("--- Finished OpenAI Post to Instagram ---")
     return "ok", 200
 
+def invent_concept():
+    """
+    Ask the OpenAI text model for one original scene sentence.
+    Falls back to a locally built subject if the call fails or returns nothing.
+    """
+    try:
+        result = openai.chat.completions.create(
+            model=OPENAI_MODEL,
+            messages=[{"role": "user", "content": prompts.concept_request()}],
+        )
+        concept = (result.choices[0].message.content or "").strip().strip('"')
+        if concept:
+            return concept
+        print("WARNING: OpenAI returned an empty concept, using local subject")
+    except Exception as e:  # noqa: BLE001 - never fail the post because of this step
+        print(f"WARNING: OpenAI concept generation failed, using local subject: {e}")
+    return prompts.pick_subject()
+
+
+def crop_to_portrait(image_path, ratio=4 / 5):
+    """Center-crop a taller image to 4:5, the tallest ratio Instagram feed posts accept."""
+    img = Image.open(image_path)
+    width, height = img.size
+    target_height = int(width / ratio)
+    if height > target_height:
+        top = (height - target_height) // 2
+        img = img.crop((0, top, width, top + target_height))
+        img.save(image_path)
+        print(f"Cropped image to {width}x{target_height}")
+
+
 def generate_gemini_image(prompt, image_path):
     """
     Generate an image using Gemini 3.1 Flash Image (Google).
@@ -407,7 +237,7 @@ def generate_gemini_image(prompt, image_path):
         config=types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(
-                aspect_ratio="1:1",
+                aspect_ratio="4:5",
             ),
         ),
     )
@@ -429,12 +259,21 @@ def generate_openai_image_file(prompt, image_path):
     """
     Generate an image using OpenAI GPT Image and save it to image_path.
     """
-    response = openai.images.generate(
-        model="gpt-image-2",
-        prompt=prompt,
-        n=1,
-        size="1024x1024",
-    )
+    try:
+        response = openai.images.generate(
+            model="gpt-image-2",
+            prompt=prompt,
+            n=1,
+            size="1024x1536",
+        )
+    except Exception as e:  # noqa: BLE001 - retry with the square size
+        print(f"WARNING: portrait size failed, retrying square: {e}")
+        response = openai.images.generate(
+            model="gpt-image-2",
+            prompt=prompt,
+            n=1,
+            size="1024x1024",
+        )
     image_data_b64 = response.data[0].b64_json
     if not image_data_b64:
         raise RuntimeError("No base64 image data returned from OpenAI GPT Image API")
@@ -443,6 +282,7 @@ def generate_openai_image_file(prompt, image_path):
     with open(image_path, "wb") as file:
         file.write(image_bytes)
     print(f"Image saved to {image_path}")
+    crop_to_portrait(image_path)
 
 
 def generate_imagen_post_image(prompt, image_path):
@@ -475,13 +315,13 @@ def imagen_post_insta():
     generate a caption with vision model, and post to Instagram and Threads.
     """
     print("--- Starting Imagen Post to Instagram ---")
-    # pick cartoon and pattern
-    picked_cartoon = random.choice(cartoons)
-    picked_pattern = random.choice(pattern)
-    print(f"Picked cartoon: {picked_cartoon}, Picked pattern: {picked_pattern}")
+    # pick an original subject and an art style
+    picked_subject = prompts.pick_subject()
+    picked_style = prompts.pick_style()
+    print(f"Picked subject: {picked_subject}, Picked style: {picked_style}")
 
-    # Generate enhanced prompt for Imagen
-    my_prompt, _ = generate_enhanced_prompt(picked_cartoon, picked_pattern, "imagen")
+    # Generate enhanced prompt for Gemini / GPT Image
+    my_prompt, _ = generate_enhanced_prompt(picked_subject, picked_style, "gemini")
     print(f"Enhanced Imagen prompt: {my_prompt}")
 
     current_time = int(time.time())
@@ -502,13 +342,10 @@ def imagen_post_insta():
 
         # Generate caption using vision model
         print("Generating caption...")
-        ai_response = generate_caption(image_path, image_url, my_prompt)
+        ai_response = generate_caption(image_path, image_url, picked_subject)
         print(f"Generated caption: {ai_response}")
 
-        if provider == "gemini":
-            caption = f"{ai_response} #api #google #imagen #texttoimage"
-        else:
-            caption = f"{ai_response} #chatgpt #openai #api #gptimage2 #texttoimage"
+        caption = prompts.build_caption(ai_response, picked_style, provider)
 
         # Post to Instagram and Threads
         print("Posting to Instagram...")
@@ -531,14 +368,13 @@ def test_prompt_strategies():
     Useful for A/B testing and prompt optimization.
     """
     print("--- Testing Prompt Strategies ---")
-    picked_cartoon = random.choice(cartoons)
-    picked_pattern = random.choice(pattern)
-    
+    picked_subject = prompts.pick_subject()
+    picked_style = prompts.pick_style()
+
     strategies = {
-        'simple': f"{picked_cartoon}, {picked_pattern}",
-        'enhanced': generate_enhanced_prompt(picked_cartoon, picked_pattern, "stability")[0],
-        'character_focused': generate_character_prompt(picked_cartoon, picked_pattern),
-        'complex': f"{picked_cartoon} character, {picked_pattern}, dramatic lighting, close-up shot, mysterious, highly detailed, 8k resolution"
+        'simple': f"{picked_subject}, {picked_style}",
+        'enhanced': generate_enhanced_prompt(picked_subject, picked_style, "stability")[0],
+        'sentence': generate_enhanced_prompt(picked_subject, picked_style, "openai")[0],
     }
     
     results = {}
@@ -554,7 +390,7 @@ def test_prompt_strategies():
                 engine="stable-diffusion-xl-1024-v1-0",)
             
             if strategy_name == 'enhanced':
-                _, negative_prompt = generate_enhanced_prompt(picked_cartoon, picked_pattern, "stability")
+                _, negative_prompt = generate_enhanced_prompt(picked_subject, picked_style, "stability")
                 answers = stability_api.generate(
                     prompt=[
                         generation.Prompt(text=prompt, parameters=generation.PromptParameters(weight=1.0)),
@@ -644,7 +480,7 @@ def exec_openai_vision(image_url, my_prompt):
             "content": [
                 {
                     "type": "text",
-                    "text": f"What are in this image? Describe it good for sns post. The image title tells that {my_prompt}",
+                    "text": prompts.caption_request(my_prompt),
                 },
                 {
                     "type": "image_url",
@@ -964,9 +800,9 @@ def remove_img_file(image_path):
         
 def get_chat_with_image_template(prompt):
     """
-    Return a template prompt for describing an image for social media.
+    Return the instruction for writing an Instagram caption for the image.
     """
-    return f"What are in this image? Describe it good for sns post. Return only text of description. The image title tells that {prompt}."
+    return prompts.caption_request(prompt)
 
 if __name__ == '__main__':
     # Local run only (Cloud Run uses gunicorn). Debug mode is opt-in: FLASK_DEBUG=1
