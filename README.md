@@ -7,7 +7,9 @@ A Python-based bot that uses Generative AI to create and post content to Instagr
 - **Multi-Provider Image Generation**: Creates images using Stability AI, OpenAI GPT Image (gpt-image-2), and Google Gemini (Gemini 3.1 Flash Image).
 - **Automated Posting**: Publishes generated content to Instagram (feed and stories) and Threads.
 - **Intelligent Captioning**: Leverages the Gemini vision model to generate relevant captions for your images.
-- **Advanced Prompt Engineering**: Enhances basic prompts with additional styles, lighting, and composition details to create more dynamic images.
+- **Original Subjects Only**: `prompts.py` builds surreal, original scenes (no existing characters, real people or brands) and pairs them with a random art style, lighting, composition and mood in one coherent prompt.
+- **Portrait Images**: Images are generated or cropped to 4:5, the tallest ratio Instagram feed posts accept.
+- **Discovery-Oriented Captions**: Captions are a short hook, one sentence and a question, followed by art-style and discovery hashtags.
 - **Cloud Storage Integration**: Automatically uploads and serves images from Google Cloud Storage.
 - **A/B Testing Framework**: Includes endpoints to test and compare different prompt strategies.
 
