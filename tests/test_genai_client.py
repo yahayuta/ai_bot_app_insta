@@ -40,3 +40,7 @@ def test_false_value_keeps_api_key(monkeypatch):
 
     main.get_genai_client()
     assert "api_key" in recorder.kwargs
+
+
+def test_caption_model_is_not_a_retired_2_5_model():
+    assert not main.GEMINI_CAPTION_MODEL.startswith("gemini-2.5")
