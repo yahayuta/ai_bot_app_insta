@@ -27,11 +27,6 @@ class _Anything:
 
 _stub("PIL", Image=_Anything())
 _stub("PIL.Image")
-_stub("stability_sdk", client=_Anything())
-_stub("stability_sdk.interfaces")
-_stub("stability_sdk.interfaces.gooseai")
-_stub("stability_sdk.interfaces.gooseai.generation")
-_stub("stability_sdk.interfaces.gooseai.generation.generation_pb2")
 _stub("openai", OpenAI=_Anything)
 _stub("google")
 _stub("google.cloud", storage=_Anything())
