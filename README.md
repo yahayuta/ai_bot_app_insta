@@ -43,7 +43,13 @@ THREADS_USER_ID="your_threads_user_id"
 # AI Provider Keys
 OPENAI_TOKEN="your_openai_api_key"
 STABILITY_KEY="your_stability_ai_key"
-GEMINI_API_KEY="your_google_gemini_key"
+GEMINI_API_KEY="your_google_gemini_key"   # AI Studio (prepaid credits); not needed with Vertex AI
+
+# Gemini via Vertex AI (billed to the Google Cloud project; the Cloud Run service account
+# needs roles/aiplatform.user and the Vertex AI API must be enabled)
+GOOGLE_GENAI_USE_VERTEXAI=true
+GOOGLE_CLOUD_PROJECT="your_project_id"
+GOOGLE_CLOUD_LOCATION="global"
 
 # Endpoint protection (optional): once set, callers must send X-Job-Token with this value
 JOB_TOKEN="a_long_random_string"

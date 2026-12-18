@@ -209,11 +209,28 @@ def crop_to_portrait(image_path, ratio=4 / 5):
         print(f"Cropped image to {width}x{target_height}")
 
 
+def get_genai_client():
+    """
+    Gemini client.
+
+    With GOOGLE_GENAI_USE_VERTEXAI=true the call goes through Vertex AI and is billed to the
+    Google Cloud project (auth = Cloud Run service account, no API key). Otherwise it uses the
+    AI Studio key in GEMINI_API_KEY (prepaid credits).
+    """
+    if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower() in ("true", "1"):
+        return genai.Client(
+            vertexai=True,
+            project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+            location=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"),
+        )
+    return genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+
 def generate_gemini_image(prompt, image_path):
     """
     Generate an image using Gemini 3.1 Flash Image (Google).
     """
-    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+    client = get_genai_client()
     result = client.models.generate_content(
         model="gemini-3.1-flash-image",
         contents=prompt,
@@ -520,7 +537,7 @@ def gemini_chat_with_image(image_path, prompt_text):
             types.Content(
                 role="user",
                 parts=[
-                    types.Part.from_bytes(mime_type="image/jpeg", data=base64.b64decode(encoded_image)),
+                    types.Part.from_bytes(mime_type="image/png", data=base64.b64decode(encoded_image)),
                     types.Part.from_text(text=prompt_text)
                 ],
             )
@@ -528,7 +545,7 @@ def gemini_chat_with_image(image_path, prompt_text):
 
         generate_content_config = types.GenerateContentConfig(response_mime_type="text/plain")
 
-        genai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+        genai_client = get_genai_client()
         # Generate content with image and text
         response = ""
         for chunk in genai_client.models.generate_content_stream(
