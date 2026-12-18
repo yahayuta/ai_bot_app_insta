@@ -33,6 +33,8 @@ STABILITY_KEY = os.environ.get('STABILITY_KEY', '')              # Stability AI 
 STABILITY_CORE_URL = "https://api.stability.ai/v2beta/stable-image/generate/core"
 openai = OpenAI(api_key=os.environ.get('OPENAI_TOKEN', ''))       # OpenAI API client
 OPENAI_MODEL = 'gpt-4o-mini'                                     # OpenAI model to use
+# gemini-2.5-flash was retired on Vertex AI (2026-10-20); gemini-3.8-flash is Google's replacement
+GEMINI_CAPTION_MODEL = os.environ.get('GEMINI_CAPTION_MODEL', 'gemini-3.8-flash')
 THREADS_API_TOKEN = os.environ.get('THREADS_API_TOKEN', '')      # Threads API token
 THREADS_USER_ID = os.environ.get('THREADS_USER_ID', '')          # Threads user ID
 
@@ -549,7 +551,7 @@ def gemini_chat_with_image(image_path, prompt_text):
         # Generate content with image and text
         response = ""
         for chunk in genai_client.models.generate_content_stream(
-            model="gemini-2.5-flash",
+            model=GEMINI_CAPTION_MODEL,
             contents=contents,
             config=generate_content_config,
         ):
