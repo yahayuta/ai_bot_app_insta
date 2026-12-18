@@ -27,20 +27,15 @@ ENV APP_HOME /app
 WORKDIR $APP_HOME
 COPY . ./
 
-# Install production dependencies.
-# Install everything in one pip run so the resolver sees every constraint at once.
-# stability-sdk needs protobuf<6, while the newest googleapis-common-protos
-# (1.76+) needs protobuf>=6.33.5. Separate pip runs let them overwrite each other
-# and the app then fails at import time ("Worker failed to boot").
+# Install production dependencies in one pip run so the resolver sees every
+# constraint at once. Stability AI is called over REST (requests), so the old
+# gRPC stability-sdk and its protobuf<6 pins are no longer needed.
 RUN pip install --no-cache-dir -r requirements.txt \
     requests \
     "openai<3" \
     "google-cloud-storage<4" \
-    "stability-sdk==0.8.6" \
     "google-genai<2" \
-    "pillow<13" \
-    "protobuf<6" \
-    "googleapis-common-protos<1.76"
+    "pillow<13"
 
 # Fail the build (instead of the running service) if the app cannot be imported.
 # A failed build keeps the current revision serving traffic.
