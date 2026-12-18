@@ -1,5 +1,4 @@
 # --- Standard Library Imports ---
-import io
 import os  # For environment variables and file operations
 import time  # For timestamping image files
 import base64  # For encoding images for API requests
@@ -9,10 +8,6 @@ from io import BytesIO  # For in-memory image operations
 import requests  # type: ignore # For HTTP requests to APIs
 from flask import Flask  # type: ignore # For web server and API endpoints
 from PIL import Image  # type: ignore # For image processing
-
-# Stability AI SDK (for image generation)
-import stability_sdk.interfaces.gooseai.generation.generation_pb2 as generation  # type: ignore # For artifact types
-from stability_sdk import client  # type: ignore # For Stability API client
 
 # OpenAI (for text and image generation)
 from openai import OpenAI  # type: ignore # For OpenAI API client
@@ -34,6 +29,8 @@ PAGE_ACCESS_TOKEN = os.environ.get('INSTA_PAGE_ACCESS_TOKEN', '')  # Instagram p
 VERIFY_TOKEN = os.environ.get('INSTA_PAGE_VERIFY_TOKEN', '')      # Webhook verification token
 BUSINESS_ACCOUNT_ID = os.environ.get('INSTA_BUSINESS_ACCOUNT_ID', '')  # Instagram business account ID
 STABILITY_KEY = os.environ.get('STABILITY_KEY', '')              # Stability AI API key
+# Stable Image Core (REST). The old gRPC SDXL engine (stable-diffusion-xl-1024-v1-0) was retired.
+STABILITY_CORE_URL = "https://api.stability.ai/v2beta/stable-image/generate/core"
 openai = OpenAI(api_key=os.environ.get('OPENAI_TOKEN', ''))       # OpenAI API client
 OPENAI_MODEL = 'gpt-4o-mini'                                     # OpenAI model to use
 THREADS_API_TOKEN = os.environ.get('THREADS_API_TOKEN', '')      # Threads API token
@@ -90,53 +87,39 @@ def stability_post_insta():
     print(f"Enhanced prompt: {my_prompt}")
     print(f"Negative prompt: {negative_prompt}")
 
-    # generate image by stability
-    print("Generating image with Stability AI...")
-    stability_api = client.StabilityInference(
-        key=STABILITY_KEY, 
-        verbose=True,
-        engine="stable-diffusion-xl-1024-v1-0",)
-    answers = stability_api.generate(
-        prompt=[
-            generation.Prompt(text=my_prompt, parameters=generation.PromptParameters(weight=1.0)),
-            generation.Prompt(text=negative_prompt, parameters=generation.PromptParameters(weight=-1.0))
-        ]
-    )
-    print("Image generation complete.")
-
     current_time = int(time.time())
     current_time_string = str(current_time)
-
-    # save image as file
     image_path = f"/tmp/image_{BUSINESS_ACCOUNT_ID}_{current_time_string}.png"
-    for resp in answers:
-        for artifact in resp.artifacts:
-            if artifact.finish_reason == generation.FILTER:
-                print("NSFW content detected by Stability AI.")
-            if artifact.type == generation.ARTIFACT_IMAGE:
-                img = Image.open(io.BytesIO(artifact.binary))
-                img.save(image_path)
-                print(f"Image saved to {image_path}")
 
-    # Uploads a file to the Google Cloud Storage bucket
-    print("Uploading image to Google Cloud Storage...")
-    image_url = upload_to_bucket(current_time_string, image_path, "ai-bot-app-insta")
-    print(f"Image uploaded to GCS: {image_url}")
+    # Sentence-style prompt for the OpenAI fallback
+    fallback_prompt, _ = generate_enhanced_prompt(picked_subject, picked_style, "openai")
 
-    # Generate caption using vision model
-    print("Generating caption...")
-    ai_response = generate_caption(image_path, image_url, picked_subject)
-    print(f"Generated caption: {ai_response}")
+    try:
+        provider = generate_stability_post_image(my_prompt, negative_prompt, fallback_prompt, image_path)
+    except Exception as e:
+        print(f"Failed to generate image from all providers: {e}")
+        return f"Error: No image generated ({e})", 500
 
-    caption = prompts.build_caption(ai_response, picked_style, "stability")
+    try:
+        # Uploads a file to the Google Cloud Storage bucket
+        print("Uploading image to Google Cloud Storage...")
+        image_url = upload_to_bucket(current_time_string, image_path, "ai-bot-app-insta")
+        print(f"Image uploaded to GCS: {image_url}")
 
-    print("Posting to Instagram...")
-    exec_instagram_post(image_url, caption)
-    print("Posting to Threads...")
-    post_to_threads_safely(image_url, caption)
+        # Generate caption using vision model
+        print("Generating caption...")
+        ai_response = generate_caption(image_path, image_url, picked_subject)
+        print(f"Generated caption: {ai_response}")
 
-    print("Removing temporary image file...")
-    remove_img_file(image_path)
+        caption = prompts.build_caption(ai_response, picked_style, provider)
+
+        print("Posting to Instagram...")
+        exec_instagram_post(image_url, caption)
+        print("Posting to Threads...")
+        post_to_threads_safely(image_url, caption)
+    finally:
+        print("Removing temporary image file...")
+        remove_img_file(image_path)
 
     print("--- Finished Stability AI Post to Instagram ---")
     return "ok", 200
@@ -285,6 +268,54 @@ def generate_openai_image_file(prompt, image_path):
     crop_to_portrait(image_path)
 
 
+def generate_stability_image(prompt, negative_prompt, image_path):
+    """
+    Generate an image with Stability AI Stable Image Core (REST v2beta) at 4:5.
+    Raises RuntimeError on any non-success response.
+    """
+    response = requests.post(
+        STABILITY_CORE_URL,
+        headers={"authorization": f"Bearer {STABILITY_KEY}", "accept": "image/*"},
+        files={"none": ""},
+        data={
+            "prompt": prompt,
+            "negative_prompt": negative_prompt,
+            "aspect_ratio": "4:5",
+            "output_format": "png",
+        },
+        timeout=120,
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"Stability API error {response.status_code}: {response.text[:300]}")
+    finish_reason = response.headers.get("finish-reason", "SUCCESS")
+    if finish_reason != "SUCCESS":
+        raise RuntimeError(f"Stability image not usable (finish-reason: {finish_reason})")
+    with open(image_path, "wb") as file:
+        file.write(response.content)
+    print(f"Image saved to {image_path}")
+
+
+def generate_stability_post_image(prompt, negative_prompt, fallback_prompt, image_path):
+    """
+    Generate an image for /stability_post_insta.
+
+    Tries Stable Image Core first and falls back to OpenAI GPT Image if it fails
+    (retired engine, moderation, credits, network...). Returns 'stability' or 'openai'.
+    """
+    try:
+        print("Generating image with Stability AI Stable Image Core...")
+        generate_stability_image(prompt, negative_prompt, image_path)
+        print("Image generation complete with Stability AI.")
+        return "stability"
+    except Exception as stability_error:
+        print(f"WARNING: Stability image generation failed, falling back to OpenAI: {stability_error}")
+
+    print("Generating fallback image with OpenAI GPT Image...")
+    generate_openai_image_file(fallback_prompt, image_path)
+    print("Fallback image generation complete with OpenAI.")
+    return "openai"
+
+
 def generate_imagen_post_image(prompt, image_path):
     """
     Generate an image for /imagen_post_insta.
@@ -383,38 +414,15 @@ def test_prompt_strategies():
         print(f"Prompt: {prompt}")
         
         try:
-            # Generate image with Stability AI
-            stability_api = client.StabilityInference(
-                key=STABILITY_KEY, 
-                verbose=True,
-                engine="stable-diffusion-xl-1024-v1-0",)
-            
-            if strategy_name == 'enhanced':
-                _, negative_prompt = generate_enhanced_prompt(picked_subject, picked_style, "stability")
-                answers = stability_api.generate(
-                    prompt=[
-                        generation.Prompt(text=prompt, parameters=generation.PromptParameters(weight=1.0)),
-                        generation.Prompt(text=negative_prompt, parameters=generation.PromptParameters(weight=-1.0))
-                    ]
-                )
-            else:
-                answers = stability_api.generate(prompt=prompt)
-            
-            # Save test image
+            # Generate image with Stability AI Stable Image Core
             current_time = int(time.time())
             image_path = f"/tmp/test_{strategy_name}_{current_time}.png"
-            
-            for resp in answers:
-                for artifact in resp.artifacts:
-                    if artifact.finish_reason == generation.FILTER:
-                        results[strategy_name] = {"status": "NSFW", "error": "Content filtered"}
-                        break
-                    if artifact.type == generation.ARTIFACT_IMAGE:
-                        img = Image.open(io.BytesIO(artifact.binary))
-                        img.save(image_path)
-                        results[strategy_name] = {"status": "success", "image_path": image_path}
-                        print(f"Saved test image to {image_path}")
-                        break
+            negative_prompt = ""
+            if strategy_name == 'enhanced':
+                _, negative_prompt = generate_enhanced_prompt(picked_subject, picked_style, "stability")
+            generate_stability_image(prompt, negative_prompt, image_path)
+            results[strategy_name] = {"status": "success", "image_path": image_path}
+            print(f"Saved test image to {image_path}")
             
         except Exception as e:
             print(f"Error testing {strategy_name}: {e}")
