@@ -677,7 +677,10 @@ def exec_instagram_post(image_url, caption):
     print("Executing Instagram post...")
     # Upload the image to Facebook
     url = f"https://graph.instagram.com/v22.0/{BUSINESS_ACCOUNT_ID}/media"
-    params = {'access_token': PAGE_ACCESS_TOKEN, 'image_url':image_url, 'caption':caption}
+    # Every image is AI-generated. Since 2026-12-02 Instagram does not recommend
+    # realistic AI content without the AI label, and the API can only set the
+    # label when the container is created.
+    params = {'access_token': PAGE_ACCESS_TOKEN, 'image_url':image_url, 'caption':caption, 'is_ai_generated': 'true'}
     print("--- REQUEST ---")
     print(f"  Method: POST")
     print(f"  URL: {url}")
@@ -728,7 +731,7 @@ def exec_instagram_story(image_url):
     # Upload the image to Facebook as story
     print("Uploading image for story...")
     url = f"https://graph.instagram.com/v22.0/{BUSINESS_ACCOUNT_ID}/media"
-    params = {'access_token': PAGE_ACCESS_TOKEN, 'image_url':image_url, 'media_type':'STORIES'}
+    params = {'access_token': PAGE_ACCESS_TOKEN, 'image_url':image_url, 'media_type':'STORIES', 'is_ai_generated': 'true'}
     print("--- REQUEST ---")
     print(f"  Method: POST")
     print(f"  URL: {url}")
@@ -737,6 +740,14 @@ def exec_instagram_story(image_url):
     print("--- RESPONSE ---")
     print(f"  Status Code: {response.status_code}")
     print(f"  Text: {response.text}")
+    if response.status_code == 400:
+        # Meta's docs do not say whether stories accept the AI label. Nothing is
+        # published yet at this point, so retrying without it is safe.
+        print("Story container was rejected; retrying without the AI label.")
+        params.pop('is_ai_generated')
+        response = requests.post(url, params=params)
+        print(f"  Status Code: {response.status_code}")
+        print(f"  Text: {response.text}")
     if response.status_code != 200:
         print(f"Failed to upload image for story: {response.text}")
         raise Exception(f"Failed to upload image: {response.text}")
