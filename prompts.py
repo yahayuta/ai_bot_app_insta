@@ -5,7 +5,6 @@ real people, brands or living artists' names. Subjects lean "surreal and
 oddly satisfying" to match the account's reels, while art styles stay varied.
 """
 import random
-from datetime import datetime, timezone
 
 # --- Subjects: who / what is in the picture -------------------------------
 
@@ -133,20 +132,15 @@ def _article(word):
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
-def subject_of_the_day(today=None):
-    """
-    Walk through SUBJECTS one per day, so no subject repeats until all were used.
-
-    The bot keeps no state between runs, so the date picks the subject. Retries
-    and manual runs on the same (UTC) day get the same subject.
-    """
-    today = today or datetime.now(timezone.utc).date()
-    return SUBJECTS[today.toordinal() % len(SUBJECTS)]
+def random_subject(exclude=(), rng=random):
+    """A random entry from SUBJECTS, skipping the ones in exclude when possible."""
+    fresh = [subject for subject in SUBJECTS if subject not in exclude]
+    return rng.choice(fresh or SUBJECTS)
 
 
-def pick_subject(rng=random, today=None):
-    """The day's subject plus a setting, e.g. 'a whale made of clouds at golden hour...'."""
-    return f"{subject_of_the_day(today)} {rng.choice(SETTINGS)}"
+def pick_subject(rng=random, base=None):
+    """A subject plus a setting, e.g. 'a whale made of clouds at golden hour...'."""
+    return f"{base or random_subject(rng=rng)} {rng.choice(SETTINGS)}"
 
 
 def pick_style(rng=random):
@@ -176,12 +170,12 @@ def build_image_prompt(subject, art_style, provider, rng=random):
     return prompt, negative
 
 
-def concept_request(rng=random, today=None):
+def concept_request(rng=random, base=None):
     """
     Message for the text model (OpenAI flow) to invent one original scene.
     The model answers with a single visual sentence used as the subject.
     """
-    seed = subject_of_the_day(today)
+    seed = base or random_subject(rng=rng)
     region = rng.choice(REGIONS)
     return (
         "Invent one original, surreal but charming scene for an illustration, "
