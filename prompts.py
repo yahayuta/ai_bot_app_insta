@@ -5,6 +5,7 @@ real people, brands or living artists' names. Subjects lean "surreal and
 oddly satisfying" to match the account's reels, while art styles stay varied.
 """
 import random
+from datetime import datetime, timezone
 
 # --- Subjects: who / what is in the picture -------------------------------
 
@@ -57,8 +58,8 @@ REGIONS = [
 ART_STYLES = [
     "watercolor painting", "Chinese ink wash painting", "ukiyo-e woodblock print",
     "oil painting", "gouache painting", "colored pencil drawing", "crayon drawing",
-    "chalk drawing on a blackboard", "charcoal sketch", "ballpoint pen drawing",
-    "linocut print", "screen print", "etching", "pastel drawing", "papercut art",
+    "chalk drawing on a blackboard", "colored charcoal drawing", "ballpoint pen drawing",
+    "linocut print", "screen print", "hand-colored etching", "pastel drawing", "papercut art",
     "storybook illustration", "vintage 1960s illustration", "vintage 1980s illustration",
     "anime-style illustration", "manga panel style", "kawaii sticker art",
     "16-bit retro game pixel art", "vector illustration", "isometric diorama",
@@ -100,6 +101,12 @@ ORIGINALITY_RULE = (
     "no real people and no existing characters."
 )
 
+# Prints and sketches tend to come back as a small picture on blank paper.
+FULL_FRAME_RULE = (
+    "The scene fills the whole image from edge to edge: "
+    "no white margins, borders, frames or visible paper edges."
+)
+
 # --- Hashtags -------------------------------------------------------------
 
 BASE_HASHTAGS = ["#aiart", "#digitalart", "#surrealart"]
@@ -114,7 +121,7 @@ STYLE_HASHTAGS = {
     "3D": "#3dart", "clay": "#clayart", "stained glass": "#stainedglass",
     "mosaic": "#mosaic", "Art Nouveau": "#artnouveau", "impressionist": "#impressionism",
     "cubist": "#cubism", "surrealist": "#surrealism", "pop art": "#popart",
-    "miniature": "#miniature", "photograph": "#photography", "embroidery": "#embroidery",
+    "miniature": "#miniature", "embroidery": "#embroidery",
     "papercut": "#paperart", "isometric": "#isometricart", "linocut": "#printmaking",
 }
 PROVIDER_HASHTAGS = {
@@ -126,9 +133,20 @@ def _article(word):
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
-def pick_subject(rng=random):
-    """An original subject plus a setting, e.g. 'a whale made of clouds at golden hour...'."""
-    return f"{rng.choice(SUBJECTS)} {rng.choice(SETTINGS)}"
+def subject_of_the_day(today=None):
+    """
+    Walk through SUBJECTS one per day, so no subject repeats until all were used.
+
+    The bot keeps no state between runs, so the date picks the subject. Retries
+    and manual runs on the same (UTC) day get the same subject.
+    """
+    today = today or datetime.now(timezone.utc).date()
+    return SUBJECTS[today.toordinal() % len(SUBJECTS)]
+
+
+def pick_subject(rng=random, today=None):
+    """The day's subject plus a setting, e.g. 'a whale made of clouds at golden hour...'."""
+    return f"{subject_of_the_day(today)} {rng.choice(SETTINGS)}"
 
 
 def pick_style(rng=random):
@@ -153,17 +171,17 @@ def build_image_prompt(subject, art_style, provider, rng=random):
         prompt = (
             f"{subject[0].upper() + subject[1:]}, as {_article(art_style)} {art_style}. "
             f"{lighting.capitalize()}, {composition}, a {mood} mood. "
-            f"{ORIGINALITY_RULE}"
+            f"{FULL_FRAME_RULE} {ORIGINALITY_RULE}"
         )
     return prompt, negative
 
 
-def concept_request(rng=random):
+def concept_request(rng=random, today=None):
     """
     Message for the text model (OpenAI flow) to invent one original scene.
     The model answers with a single visual sentence used as the subject.
     """
-    seed = rng.choice(SUBJECTS)
+    seed = subject_of_the_day(today)
     region = rng.choice(REGIONS)
     return (
         "Invent one original, surreal but charming scene for an illustration, "
