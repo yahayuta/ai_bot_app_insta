@@ -1,5 +1,6 @@
 """Prompt building: original subjects only, coherent prompts, useful hashtags."""
 import random
+from datetime import date, timedelta
 
 import main
 import prompts
@@ -88,3 +89,21 @@ def test_invent_concept_falls_back_to_local_subject(monkeypatch):
     monkeypatch.setattr(main, "openai", FakeOpenAI())
     concept = main.invent_concept()
     assert any(concept.startswith(subject) for subject in prompts.SUBJECTS)
+
+
+def test_subjects_do_not_repeat_until_all_were_used():
+    days = [date(2026, 12, 28) + timedelta(d) for d in range(len(prompts.SUBJECTS))]
+    assert len({prompts.subject_of_the_day(d) for d in days}) == len(prompts.SUBJECTS)
+    # Both flows use the day's subject.
+    assert prompts.pick_subject(today=days[0]).startswith(prompts.subject_of_the_day(days[0]))
+    assert prompts.subject_of_the_day(days[0]) in prompts.concept_request(today=days[0])
+
+
+def test_sentence_prompt_asks_for_a_full_frame():
+    prompt, _ = prompts.build_image_prompt("a fox", "hand-colored etching", "gemini", random.Random(1))
+    assert prompts.FULL_FRAME_RULE in prompt
+
+
+def test_photo_styles_are_not_tagged_as_photography():
+    for style in prompts.ART_STYLES:
+        assert "#photography" not in prompts.build_hashtags(style, "openai", random.Random(5))
