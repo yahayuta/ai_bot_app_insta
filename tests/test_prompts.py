@@ -1,6 +1,5 @@
 """Prompt building: original subjects only, coherent prompts, useful hashtags."""
 import random
-from datetime import date, timedelta
 
 import main
 import prompts
@@ -91,12 +90,16 @@ def test_invent_concept_falls_back_to_local_subject(monkeypatch):
     assert any(concept.startswith(subject) for subject in prompts.SUBJECTS)
 
 
-def test_subjects_do_not_repeat_until_all_were_used():
-    days = [date(2026, 12, 28) + timedelta(d) for d in range(len(prompts.SUBJECTS))]
-    assert len({prompts.subject_of_the_day(d) for d in days}) == len(prompts.SUBJECTS)
-    # Both flows use the day's subject.
-    assert prompts.pick_subject(today=days[0]).startswith(prompts.subject_of_the_day(days[0]))
-    assert prompts.subject_of_the_day(days[0]) in prompts.concept_request(today=days[0])
+def test_random_subject_skips_excluded_and_never_runs_dry():
+    exclude = prompts.SUBJECTS[1:]
+    assert prompts.random_subject(exclude=exclude) == prompts.SUBJECTS[0]
+    assert prompts.random_subject(exclude=prompts.SUBJECTS) in prompts.SUBJECTS
+
+
+def test_base_subject_is_used_by_both_flows():
+    base = prompts.SUBJECTS[3]
+    assert prompts.pick_subject(base=base).startswith(base)
+    assert base in prompts.concept_request(base=base)
 
 
 def test_sentence_prompt_asks_for_a_full_frame():
