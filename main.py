@@ -1,4 +1,5 @@
 # --- Standard Library Imports ---
+import json
 import os  # For environment variables and file operations
 import time  # For timestamping image files
 import base64  # For encoding images for API requests
@@ -80,7 +81,7 @@ def stability_post_insta():
     """
     print("--- Starting Stability AI Post to Instagram ---")
     # Pick an original subject and an art style for the image generation
-    picked_subject = prompts.pick_subject()
+    picked_subject = prompts.pick_subject(base=choose_subject())
     picked_style = prompts.pick_style()
     print(f"Picked subject: {picked_subject}, Picked style: {picked_style}")
 
@@ -180,15 +181,46 @@ def openai_post_insta():
     print("--- Finished OpenAI Post to Instagram ---")
     return "ok", 200
 
+RECENT_SUBJECTS_BUCKET = "ai-bot-app-insta"
+RECENT_SUBJECTS_BLOB = "state/recent_subjects.json"
+RECENT_SUBJECTS_LIMIT = 20
+
+
+def choose_subject():
+    """
+    Pick a random subject that was not used in the last RECENT_SUBJECTS_LIMIT picks.
+
+    The history is a small JSON file in Cloud Storage. If it cannot be read or
+    written, the pick is simply random; this step must never fail the post.
+    """
+    recent, blob = [], None
+    try:
+        blob = storage.Client().bucket(RECENT_SUBJECTS_BUCKET).blob(RECENT_SUBJECTS_BLOB)
+        if blob.exists():
+            recent = [str(item) for item in json.loads(blob.download_as_text())]
+    except Exception as e:  # noqa: BLE001 - fall back to a plain random pick
+        print(f"WARNING: could not read recent subjects: {e}")
+    subject = prompts.random_subject(exclude=recent)
+    if blob is not None:
+        try:
+            history = (recent + [subject])[-RECENT_SUBJECTS_LIMIT:]
+            blob.upload_from_string(json.dumps(history), content_type="application/json")
+        except Exception as e:  # noqa: BLE001 - the post matters more than the history
+            print(f"WARNING: could not save recent subjects: {e}")
+    print(f"Chosen base subject: {subject}")
+    return subject
+
+
 def invent_concept():
     """
     Ask the OpenAI text model for one original scene sentence.
     Falls back to a locally built subject if the call fails or returns nothing.
     """
+    base = choose_subject()
     try:
         result = openai.chat.completions.create(
             model=OPENAI_MODEL,
-            messages=[{"role": "user", "content": prompts.concept_request()}],
+            messages=[{"role": "user", "content": prompts.concept_request(base=base)}],
         )
         concept = (result.choices[0].message.content or "").strip().strip('"')
         if concept:
@@ -196,7 +228,7 @@ def invent_concept():
         print("WARNING: OpenAI returned an empty concept, using local subject")
     except Exception as e:  # noqa: BLE001 - never fail the post because of this step
         print(f"WARNING: OpenAI concept generation failed, using local subject: {e}")
-    return prompts.pick_subject()
+    return prompts.pick_subject(base=base)
 
 
 def crop_to_portrait(image_path, ratio=4 / 5):
@@ -366,7 +398,7 @@ def imagen_post_insta():
     """
     print("--- Starting Imagen Post to Instagram ---")
     # pick an original subject and an art style
-    picked_subject = prompts.pick_subject()
+    picked_subject = prompts.pick_subject(base=choose_subject())
     picked_style = prompts.pick_style()
     print(f"Picked subject: {picked_subject}, Picked style: {picked_style}")
 
