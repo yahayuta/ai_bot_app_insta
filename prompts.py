@@ -5,6 +5,7 @@ real people, brands or living artists' names. Subjects lean "surreal and
 oddly satisfying" to match the account's reels, while art styles stay varied.
 """
 import random
+import re
 
 # --- Subjects: who / what is in the picture -------------------------------
 
@@ -106,13 +107,23 @@ FULL_FRAME_RULE = (
     "no white margins, borders, frames or visible paper edges."
 )
 
+# --- Carousel: one scene in several contrasting styles ---------------------
+# One style is drawn from each group, so the slides never look alike.
+
+CAROUSEL_STYLE_GROUPS = [
+    ["watercolor painting", "oil painting", "gouache painting", "impressionist painting"],
+    ["ukiyo-e woodblock print", "stained glass", "ancient Roman mosaic", "Art Nouveau poster"],
+    ["16-bit retro game pixel art", "cute 3D clay render", "low poly 3D art", "isometric diorama"],
+    ["papercut art", "felt wool miniature", "embroidery on linen", "crayon drawing"],
+]
+
 # --- Hashtags -------------------------------------------------------------
 
-BASE_HASHTAGS = ["#aiart", "#digitalart", "#surrealart"]
-EXTRA_HASHTAGS = [
-    "#aiartwork", "#dreamscape", "#fantasyart", "#aiartcommunity",
-    "#imagination", "#artoftheday", "#whimsicalart", "#cuteart",
-]
+# Instagram allows at most 5 hashtags per post (since December 2025).
+MAX_HASHTAGS = 5
+MAX_CONTENT_HASHTAGS = 3
+CORE_HASHTAG = "#aiart"
+FILLER_HASHTAGS = ["#surrealart", "#digitalart"]
 STYLE_HASHTAGS = {
     "watercolor": "#watercolor", "ink": "#inkart", "ukiyo-e": "#ukiyoe",
     "oil": "#oilpainting", "gouache": "#gouache", "pencil": "#pencildrawing",
@@ -182,8 +193,17 @@ def concept_request(rng=random, base=None):
         f"with scenery inspired by {region}. Use this as loose inspiration: {seed}. "
         "Describe only what is visible, in one sentence of at most 35 words. "
         "Do not name or depict real people, celebrities, brands, or characters from "
-        "existing anime, games, films or books. Return only the sentence."
+        "existing anime, games, films or books. Do not mention an art style or medium. "
+        "Return only the sentence."
     )
+
+
+# The model names what is in the picture; build_hashtags turns it into hashtags.
+TAGS_LINE_RULE = (
+    "Last line: 'TAGS: ' and then 3 comma-separated tags of one or two plain English "
+    "words naming the main things visible in the image, most specific first "
+    "(for example 'TAGS: frog, night market, paper lantern'). "
+)
 
 
 def caption_request(subject):
@@ -193,24 +213,81 @@ def caption_request(subject):
         "Line 1: a short hook of at most 8 words with one emoji. "
         "Line 2: one short sentence about the scene. "
         "Line 3: a short question that invites comments. "
-        "Keep it under 220 characters in total. No hashtags. "
+        "Keep these three lines under 220 characters in total, with no hashtags in them. "
+        f"{TAGS_LINE_RULE}"
         "Do not mention AI tools, real people, brands or existing characters. "
-        f"For context, the scene is: {subject}. Return only the caption text."
+        f"For context, the scene is: {subject}. Return only these four lines."
     )
 
 
-def build_hashtags(art_style, provider, rng=random):
-    tags = list(BASE_HASHTAGS)
+def carousel_caption_request(subject):
+    """Like caption_request, but the style list and the question are added by our code."""
+    return (
+        "Write an English Instagram caption for a post that shows this one scene "
+        "in several art styles. "
+        "Line 1: a short hook of at most 8 words with one emoji. "
+        "Line 2: one short sentence about the scene itself. Do not name any art style. "
+        "Keep these two lines under 150 characters in total, with no hashtags and no question. "
+        f"{TAGS_LINE_RULE}"
+        "Do not mention AI tools, real people, brands or existing characters. "
+        f"For context, the scene is: {subject}. Return only these three lines."
+    )
+
+
+def split_tags(text):
+    """
+    Split the model's answer into (caption text, content hashtags).
+
+    The hashtags come from the 'TAGS:' line. Without a usable line the list is
+    empty; stray hashtags in the text are removed so the total stays in the limit.
+    """
+    body, tags = [], []
+    for line in text.strip().splitlines():
+        match = re.match(r"^\W*(?:line \d+\W*)?tags\W*[::]\W*(.*)$", line, re.IGNORECASE)
+        only_hashtags = re.fullmatch(r"\s*(?:#\w+[\s,]*)+", line)
+        if match or only_hashtags:
+            source = match.group(1) if match else line.replace("#", ",")
+            for item in source.split(","):
+                word = re.sub(r"[^a-z0-9]", "", item.lower())
+                if 2 < len(word) <= 25 and not word.isdigit() and f"#{word}" not in tags:
+                    tags.append(f"#{word}")
+        else:
+            body.append(re.sub(r"\s*#\w+", "", line).rstrip())
+    return "\n".join(body).strip(), tags[:MAX_CONTENT_HASHTAGS]
+
+
+def build_hashtags(art_style, provider, content_tags=()):
+    """At most MAX_HASHTAGS tags: what is in the picture, then the style, then #aiart."""
+    tags = list(content_tags)[:MAX_CONTENT_HASHTAGS]
     for key, tag in STYLE_HASHTAGS.items():
         if key.lower() in art_style.lower():
             tags.append(tag)
             break
-    tags += rng.sample(EXTRA_HASHTAGS, 3)
-    tags.append("#aigenerated")
+    tags.append(CORE_HASHTAG)
     if provider in PROVIDER_HASHTAGS:
         tags.append(PROVIDER_HASHTAGS[provider])
-    return " ".join(dict.fromkeys(tags))
+    tags += FILLER_HASHTAGS
+    return " ".join(list(dict.fromkeys(tags))[:MAX_HASHTAGS])
 
 
-def build_caption(text, art_style, provider, rng=random):
-    return f"{text.strip()}\n\n{build_hashtags(art_style, provider, rng)}"
+def build_caption(text, art_style, provider):
+    body, content_tags = split_tags(text)
+    return f"{body}\n\n{build_hashtags(art_style, provider, content_tags)}"
+
+
+def pick_carousel_styles(rng=random):
+    """One style per group, in random order."""
+    styles = [rng.choice(group) for group in CAROUSEL_STYLE_GROUPS]
+    rng.shuffle(styles)
+    return styles
+
+
+def build_carousel_caption(text, styles):
+    """Caption text, a numbered list matching the slides, a vote question and hashtags."""
+    body, content_tags = split_tags(text)
+    listing = "\n".join(f"{n}. {style[0].upper() + style[1:]}" for n, style in enumerate(styles, 1))
+    numbers = ", ".join(str(n) for n in range(1, len(styles))) + f" or {len(styles)}"
+    return (
+        f"{body}\n\n{listing}\n\nWhich one is your favorite: {numbers}?\n\n"
+        f"{build_hashtags('', '', content_tags)}"
+    )

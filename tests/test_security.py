@@ -6,6 +6,7 @@ PATHS = [
     ("get", "/stability_post_insta"),
     ("get", "/openai_post_insta"),
     ("get", "/imagen_post_insta"),
+    ("get", "/carousel_post_insta"),
     ("get", "/test_prompt_strategies"),
     ("get", "/prompt_performance"),
     ("post", "/reset_prompt_performance"),

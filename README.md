@@ -9,7 +9,8 @@ A Python-based bot that uses Generative AI to create and post content to Instagr
 - **Intelligent Captioning**: Leverages the Gemini vision model to generate relevant captions for your images.
 - **Original Subjects Only**: `prompts.py` builds surreal, original scenes (no existing characters, real people or brands) and pairs them with a random art style, lighting, composition and mood in one coherent prompt.
 - **Portrait Images**: Images are generated or cropped to 4:5, the tallest ratio Instagram feed posts accept.
-- **Discovery-Oriented Captions**: Captions are a short hook, one sentence and a question, followed by art-style and discovery hashtags.
+- **Discovery-Oriented Captions**: Captions are a short hook, one sentence and a question, followed by at most 5 hashtags (Instagram's limit): what is in the picture, the art style and `#aiart`.
+- **Style Carousels**: `/carousel_post_insta` draws one scene in 4 contrasting art styles and asks followers to vote.
 - **Cloud Storage Integration**: Automatically uploads and serves images from Google Cloud Storage.
 - **A/B Testing Framework**: Includes endpoints to test and compare different prompt strategies.
 
@@ -80,6 +81,7 @@ Trigger a post using one of the following endpoints. Each endpoint generates an 
 - **Stability AI**: `GET /stability_post_insta`
 - **OpenAI GPT Image (gpt-image-2)**: `GET /openai_post_insta`
 - **Google Gemini (Gemini 3.1 Flash Image)**: `GET /imagen_post_insta`
+- **Style carousel (4 images; carousel on Instagram and Threads, plus one numbered collage story)**: `GET /carousel_post_insta`. Give its scheduler job a long attempt deadline (e.g. 10 minutes) and no retries, so a slow run is never posted twice.
 
 When `JOB_TOKEN` is set, every endpoint requires the header `X-Job-Token: <JOB_TOKEN>` and other requests get 403. While it is not set, requests are allowed and a warning is logged.
 

@@ -54,7 +54,7 @@ def test_generate_enhanced_prompt_maps_legacy_names():
 
 
 def test_hashtags_include_style_and_provider_without_duplicates():
-    tags = prompts.build_hashtags("ukiyo-e woodblock print", "gemini", random.Random(3)).split()
+    tags = prompts.build_hashtags("ukiyo-e woodblock print", "gemini").split()
     assert "#aiart" in tags and "#ukiyoe" in tags and "#geminiai" in tags
     assert len(tags) == len(set(tags))
     assert "#api" not in tags and "#texttoimage" not in tags
@@ -62,7 +62,7 @@ def test_hashtags_include_style_and_provider_without_duplicates():
 
 def test_caption_puts_hashtags_after_text():
     caption = prompts.build_caption("Tiny bakery, big dreams 🐚\n", "watercolor painting",
-                                    "openai", random.Random(4))
+                                    "openai")
     text, tags = caption.split("\n\n")
     assert text == "Tiny bakery, big dreams 🐚"
     assert "#watercolor" in tags and "#gptimage2" in tags
@@ -109,4 +109,37 @@ def test_sentence_prompt_asks_for_a_full_frame():
 
 def test_photo_styles_are_not_tagged_as_photography():
     for style in prompts.ART_STYLES:
-        assert "#photography" not in prompts.build_hashtags(style, "openai", random.Random(5))
+        assert "#photography" not in prompts.build_hashtags(style, "openai")
+
+
+def test_content_tags_come_first_and_total_is_capped():
+    answer = "Midnight snacks, anyone? 🐸\nA frog carries a market.\nWhat would you buy?\nTAGS: Frog, night market, #paper-lantern, extra"
+    text, tags = prompts.build_caption(answer, "watercolor painting", "gemini").split("\n\n")
+    assert "TAGS" not in text and text.endswith("What would you buy?")
+    assert tags.split() == ["#frog", "#nightmarket", "#paperlantern", "#watercolor", "#aiart"]
+
+
+def test_never_more_than_five_hashtags():
+    for style in prompts.ART_STYLES:
+        for answer in ["Hi", "Hi #one #two\nTAGS: aaa, bbb, ccc, ddd", "Hi\n#aaa #bbb #ccc #ddd"]:
+            assert 3 <= prompts.build_caption(answer, style, "openai").count("#") <= 5
+
+
+def test_ordinary_text_is_not_mistaken_for_tags():
+    text = "Tiny vintage tags everywhere 🏷️\nWhich is yours?"
+    assert prompts.split_tags(text) == (text, [])
+
+
+def test_carousel_styles_are_known_and_from_different_groups():
+    for seed in range(20):
+        styles = prompts.pick_carousel_styles(random.Random(seed))
+        assert len(set(styles)) == 4
+        assert set(styles) <= set(prompts.ART_STYLES)
+
+
+def test_carousel_caption_numbers_match_the_slides():
+    caption = prompts.build_carousel_caption("Hook 🦊\nA fox.\nTAGS: fox, lantern, forest",
+                                             ["oil painting", "stained glass", "papercut art"])
+    assert "1. Oil painting\n2. Stained glass\n3. Papercut art" in caption
+    assert "Which one is your favorite: 1, 2 or 3?" in caption
+    assert caption.endswith("#fox #lantern #forest #aiart #surrealart")
