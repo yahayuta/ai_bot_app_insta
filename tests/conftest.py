@@ -25,7 +25,7 @@ class _Anything:
         return _Anything()
 
 
-_stub("PIL", Image=_Anything())
+_stub("PIL", Image=_Anything(), ImageDraw=_Anything(), ImageFont=_Anything())
 _stub("PIL.Image")
 _stub("openai", OpenAI=_Anything)
 _stub("google")

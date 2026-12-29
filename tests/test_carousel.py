@@ -11,7 +11,7 @@ class Res:
         self.new_id, self.status_code = new_id, status
 
     def json(self):
-        return {"id": self.new_id, "status_code": "FINISHED"}
+        return {"id": self.new_id, "status_code": "FINISHED", "status": "FINISHED"}
 
 
 def _fake_api(monkeypatch, fail_on=None):
@@ -47,6 +47,35 @@ def test_nothing_is_published_when_a_container_fails(monkeypatch, fail_on):
     assert "media_publish" not in [endpoint for endpoint, _ in posts]
 
 
+def test_threads_carousel_carries_the_text_on_the_parent(monkeypatch):
+    posts = _fake_api(monkeypatch)
+    assert main.post_to_threads_safely(["u1", "u2", "u3"], "x" * 600) is True
+    assert [endpoint for endpoint, _ in posts] == ["threads"] * 4 + ["threads_publish"]
+    assert all(p["is_carousel_item"] == "true" and "text" not in p for _, p in posts[:3])
+    parent = posts[3][1]
+    assert parent["media_type"] == "CAROUSEL" and parent["children"] == "1,2,3"
+    assert len(parent["text"]) == 500
+
+
+def test_threads_carousel_failure_does_not_raise(monkeypatch):
+    posts = _fake_api(monkeypatch, fail_on=2)
+    assert main.post_to_threads_safely(["u1", "u2", "u3"], "text") is False
+    assert "threads_publish" not in [endpoint for endpoint, _ in posts]
+
+
+def test_story_failure_does_not_raise_and_cleans_up(monkeypatch):
+    def boom(url):
+        raise RuntimeError("story down")
+
+    removed = []
+    monkeypatch.setattr(main, "build_story_collage", lambda paths, out: None)
+    monkeypatch.setattr(main, "upload_to_bucket", lambda *a: "https://gcs/story")
+    monkeypatch.setattr(main, "exec_instagram_story", boom)
+    monkeypatch.setattr(main, "remove_img_file", removed.append)
+    assert main.post_carousel_story_safely(["a", "b", "c"], "1") is False
+    assert len(removed) == 1
+
+
 def _run_endpoint(monkeypatch, failing_styles):
     monkeypatch.setenv("JOB_TOKEN", "")
     monkeypatch.setattr(main, "invent_concept", lambda: "a cat in a teacup")
@@ -65,8 +94,13 @@ def _run_endpoint(monkeypatch, failing_styles):
     removed, published = [], []
     monkeypatch.setattr(main, "remove_img_file", removed.append)
     monkeypatch.setattr(main, "exec_instagram_carousel", lambda urls, caption: published.append((urls, caption)))
+    stories, threads = [], []
+    monkeypatch.setattr(main, "post_carousel_story_safely", lambda paths, stamp: stories.append(paths))
+    monkeypatch.setattr(main, "post_to_threads_safely", lambda urls, caption: threads.append((urls, caption)))
     status = main.app.test_client().get("/carousel_post_insta").status_code
     assert len(removed) == 4
+    assert threads == published
+    assert [len(paths) for paths in stories] == [len(urls) for urls, _ in published]
     return status, published
 
 
