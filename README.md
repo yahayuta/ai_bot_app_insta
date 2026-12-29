@@ -81,7 +81,7 @@ Trigger a post using one of the following endpoints. Each endpoint generates an 
 - **Stability AI**: `GET /stability_post_insta`
 - **OpenAI GPT Image (gpt-image-2)**: `GET /openai_post_insta`
 - **Google Gemini (Gemini 3.1 Flash Image)**: `GET /imagen_post_insta`
-- **Style carousel (4 images, Instagram feed only)**: `GET /carousel_post_insta`. Give its scheduler job a long attempt deadline (e.g. 10 minutes) and no retries, so a slow run is never posted twice.
+- **Style carousel (4 images; carousel on Instagram and Threads, plus one numbered collage story)**: `GET /carousel_post_insta`. Give its scheduler job a long attempt deadline (e.g. 10 minutes) and no retries, so a slow run is never posted twice.
 
 When `JOB_TOKEN` is set, every endpoint requires the header `X-Job-Token: <JOB_TOKEN>` and other requests get 403. While it is not set, requests are allowed and a warning is logged.
 
