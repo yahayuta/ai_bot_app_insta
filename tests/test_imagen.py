@@ -59,6 +59,7 @@ def test_generate_imagen_post_image_raises_when_both_fail(monkeypatch):
 
 def test_imagen_post_insta_endpoint_cleans_up_on_failure(monkeypatch):
     monkeypatch.setenv("JOB_TOKEN", "")
+    monkeypatch.setattr(main, "invent_concept", lambda: "a cat in a teacup")
     monkeypatch.setattr(main, "generate_imagen_post_image", lambda prompt, path: "openai")
 
     def mock_upload(*args):
@@ -76,6 +77,7 @@ def test_imagen_post_insta_endpoint_cleans_up_on_failure(monkeypatch):
 
 def test_imagen_post_insta_success_uses_fallback_hashtags(monkeypatch):
     monkeypatch.setenv("JOB_TOKEN", "")
+    monkeypatch.setattr(main, "invent_concept", lambda: "a cat in a teacup")
     monkeypatch.setattr(main, "generate_imagen_post_image", lambda prompt, path: "openai")
     monkeypatch.setattr(main, "upload_to_bucket", lambda time_str, path, bucket: "https://gcs/test.png")
     monkeypatch.setattr(main, "generate_caption", lambda path, url, prompt: "Stunning anime artwork")
