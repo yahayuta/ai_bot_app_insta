@@ -3,6 +3,7 @@ import json
 import os  # For environment variables and file operations
 import time  # For timestamping image files
 import base64  # For encoding images for API requests
+from concurrent.futures import ThreadPoolExecutor  # For parallel carousel images
 from io import BytesIO  # For in-memory image operations
 
 # --- Third-Party Imports ---
@@ -397,8 +398,8 @@ def imagen_post_insta():
     generate a caption with vision model, and post to Instagram and Threads.
     """
     print("--- Starting Imagen Post to Instagram ---")
-    # pick an original subject and an art style
-    picked_subject = prompts.pick_subject(base=choose_subject())
+    # Let the text model write one coherent scene, then pick an art style
+    picked_subject = invent_concept()
     picked_style = prompts.pick_style()
     print(f"Picked subject: {picked_subject}, Picked style: {picked_style}")
 
@@ -441,6 +442,67 @@ def imagen_post_insta():
 
     print("--- Finished Imagen Post to Instagram ---")
     return "ok", 200
+
+MIN_CAROUSEL_IMAGES = 3
+
+
+def generate_carousel_images(scene, styles, stamp):
+    """
+    Draw the same scene once per style, in parallel.
+
+    Returns [(style, image_path), ...] in slide order, without the ones that failed.
+    """
+    def draw(number, style):
+        image_path = f"/tmp/image_{BUSINESS_ACCOUNT_ID}_{stamp}_{number}.png"
+        prompt, _ = generate_enhanced_prompt(scene, style, "gemini")
+        print(f"Carousel image {number} prompt: {prompt}")
+        try:
+            generate_imagen_post_image(prompt, image_path)
+            return style, image_path
+        except Exception as e:  # noqa: BLE001 - the other slides can still be posted
+            print(f"WARNING: carousel image {number} ({style}) failed: {e}")
+            remove_img_file(image_path)
+            return None
+
+    with ThreadPoolExecutor(max_workers=len(styles)) as pool:
+        results = list(pool.map(draw, range(1, len(styles) + 1), styles))
+    return [result for result in results if result]
+
+
+@app.route('/carousel_post_insta', methods=['GET'])
+@require_job_token
+def carousel_post_insta():
+    """
+    Post one scene in several art styles as an Instagram carousel (Instagram feed only).
+    """
+    print("--- Starting Carousel Post to Instagram ---")
+    scene = invent_concept()
+    styles = prompts.pick_carousel_styles()
+    print(f"Picked scene: {scene}, Picked styles: {styles}")
+
+    stamp = str(int(time.time()))
+    slides = generate_carousel_images(scene, styles, stamp)
+    try:
+        if len(slides) < MIN_CAROUSEL_IMAGES:
+            print(f"ERROR: only {len(slides)} carousel images were generated; nothing was posted")
+            return "Error: not enough images generated", 500
+
+        image_urls = [
+            upload_to_bucket(f"{stamp}_{number}", path, "ai-bot-app-insta")
+            for number, (_, path) in enumerate(slides, 1)
+        ]
+        text = generate_caption(slides[0][1], image_urls[0], scene,
+                                request=prompts.carousel_caption_request(scene))
+        caption = prompts.build_carousel_caption(text, [style for style, _ in slides])
+        print(f"Carousel caption: {caption}")
+        exec_instagram_carousel(image_urls, caption)
+    finally:
+        for _, path in slides:
+            remove_img_file(path)
+
+    print("--- Finished Carousel Post to Instagram ---")
+    return "ok", 200
+
 
 @app.route('/test_prompt_strategies', methods=['GET'])
 @require_job_token
@@ -526,9 +588,9 @@ def upload_to_bucket(blob_name, file_path, bucket_name):
     # Return the public URL of the uploaded file
     return blob.public_url
 
-def exec_openai_vision(image_url, my_prompt):
+def exec_openai_vision(image_url, request):
     """
-    Use OpenAI's vision model to generate a description for an image.
+    Use OpenAI's vision model to answer a request (e.g. "write a caption") about an image.
     """
     print(f"Generating OpenAI vision description for image: {image_url}")
     response = openai.chat.completions.create(
@@ -539,7 +601,7 @@ def exec_openai_vision(image_url, my_prompt):
             "content": [
                 {
                     "type": "text",
-                    "text": prompts.caption_request(my_prompt),
+                    "text": request,
                 },
                 {
                     "type": "image_url",
@@ -598,19 +660,20 @@ def gemini_chat_with_image(image_path, prompt_text):
     return response
 
 
-def generate_caption(image_path, image_url, my_prompt):
+def generate_caption(image_path, image_url, my_prompt, request=None):
     """
     Generate an SNS caption for the image.
 
     Tries Gemini first and falls back to OpenAI vision. If both fail, raises
     instead of returning error text, so an error message is never posted as
-    an Instagram/Threads caption.
+    an Instagram/Threads caption. `request` replaces the default instruction.
     """
+    request = request or get_chat_with_image_template(my_prompt)
     try:
-        return gemini_chat_with_image(image_path, get_chat_with_image_template(my_prompt))
+        return gemini_chat_with_image(image_path, request)
     except Exception as gemini_error:  # noqa: BLE001 - fall back to OpenAI
         print(f"WARNING: Gemini caption failed, falling back to OpenAI vision: {gemini_error}")
-    caption = exec_openai_vision(image_url, my_prompt)
+    caption = exec_openai_vision(image_url, request)
     if not caption or not caption.strip():
         raise RuntimeError("OpenAI vision returned an empty caption")
     return caption
@@ -754,6 +817,40 @@ def exec_instagram_post(image_url, caption):
         exec_instagram_story(image_url)
     except Exception as e:  # noqa: BLE001 - log and continue
         print(f"ERROR: Instagram story post failed (feed post is already published): {e}")
+
+
+def _instagram_post_request(endpoint, params):
+    """POST to the Instagram API and return the new ID. Raises on any error response."""
+    url = f"https://graph.instagram.com/v22.0/{BUSINESS_ACCOUNT_ID}/{endpoint}"
+    params = {'access_token': PAGE_ACCESS_TOKEN, **params}
+    print(f"POST {url} Params: {redact(params)}")
+    response = requests.post(url, params=params)
+    print(f"  Status Code: {response.status_code}  Text: {response.text}")
+    if response.status_code != 200:
+        raise Exception(f"Instagram {endpoint} request failed: {response.text}")
+    return response.json()['id']
+
+
+def exec_instagram_carousel(image_urls, caption):
+    """
+    Publish several images as one Instagram carousel post.
+
+    Nothing is public until the last call, so a failure before it posts nothing.
+    """
+    children = []
+    for image_url in image_urls:
+        child_id = _instagram_post_request("media", {'image_url': image_url, 'is_carousel_item': 'true'})
+        wait_for_media_ready(child_id, PAGE_ACCESS_TOKEN)
+        children.append(child_id)
+
+    # Meta's docs: for carousels, set the AI label on the carousel container only.
+    carousel_id = _instagram_post_request("media", {
+        'media_type': 'CAROUSEL', 'children': ",".join(children),
+        'caption': caption, 'is_ai_generated': 'true',
+    })
+    wait_for_media_ready(carousel_id, PAGE_ACCESS_TOKEN)
+    _instagram_post_request("media_publish", {'creation_id': carousel_id})
+    print("instagram carousel published successfully!")
 
 
 def exec_instagram_story(image_url):
