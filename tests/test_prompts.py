@@ -143,3 +143,13 @@ def test_carousel_caption_numbers_match_the_slides():
     assert "1. Oil painting\n2. Stained glass\n3. Papercut art" in caption
     assert "Which one is your favorite: 1, 2 or 3?" in caption
     assert caption.endswith("#fox #lantern #forest #aiart #surrealart")
+
+
+def test_scene_ending_with_a_period_joins_the_style_cleanly():
+    prompt, _ = prompts.build_image_prompt("An owl sits on a palm under pastel hues.",
+                                           "impressionist painting", "gemini", random.Random(1))
+    assert prompt.startswith("An owl sits on a palm under pastel hues, as an impressionist painting.")
+
+
+def test_carousel_leaves_out_crayon():
+    assert "crayon drawing" not in [style for group in prompts.CAROUSEL_STYLE_GROUPS for style in group]
