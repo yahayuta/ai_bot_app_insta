@@ -108,13 +108,14 @@ FULL_FRAME_RULE = (
 )
 
 # --- Carousel: one scene in several contrasting styles ---------------------
-# One style is drawn from each group, so the slides never look alike.
+# One style is drawn from each group, so the slides never look alike. Crayon is left
+# out: it comes back as a drawing on paper with a blank margin despite FULL_FRAME_RULE.
 
 CAROUSEL_STYLE_GROUPS = [
     ["watercolor painting", "oil painting", "gouache painting", "impressionist painting"],
     ["ukiyo-e woodblock print", "stained glass", "ancient Roman mosaic", "Art Nouveau poster"],
     ["16-bit retro game pixel art", "cute 3D clay render", "low poly 3D art", "isometric diorama"],
-    ["papercut art", "felt wool miniature", "embroidery on linen", "crayon drawing"],
+    ["papercut art", "felt wool miniature", "embroidery on linen"],
 ]
 
 # --- Hashtags -------------------------------------------------------------
@@ -173,6 +174,7 @@ def build_image_prompt(subject, art_style, provider, rng=random):
     if provider == "stability":
         prompt = f"{subject}, {art_style}, {lighting}, {composition}, {mood} mood, highly detailed"
     else:
+        subject = subject.strip().rstrip(".")  # the scene continues as ", as a <style>."
         prompt = (
             f"{subject[0].upper() + subject[1:]}, as {_article(art_style)} {art_style}. "
             f"{lighting.capitalize()}, {composition}, a {mood} mood. "
